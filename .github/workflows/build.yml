@@ -10,6 +10,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Works with an uploaded ZIP (unpacked here) or with already unpacked files.
+      - name: Find project
+        run: |
+          shopt -s nullglob nocaseglob
+          best=""; best_time=0
+          for z in *.zip; do
+            unzip -Z1 "$z" | grep -E '(^|/)settings\.gradle\.kts$' > /dev/null || continue
+            t=$(git log -1 --format=%ct -- "$z")
+            if [ "$t" -ge "$best_time" ]; then best="$z"; best_time=$t; fi
+          done
+          if [ -n "$best" ]; then
+            echo "Unpacking $best"
+            src="$RUNNER_TEMP/src"; mkdir -p "$src"; unzip -q "$best" -d "$src"
+          else
+            src="$GITHUB_WORKSPACE"
+          fi
+          found=$(find "$src" -name settings.gradle.kts | head -1)
+          if [ -z "$found" ] || [ ! -f "$(dirname "$found")/app/build.gradle.kts" ]; then
+            echo "::error::Project not found. Upload PrismAI-Android.zip to the repository root."
+            ls -R . | head -50
+            exit 1
+          fi
+          echo "PROJECT=$(dirname "$found")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -26,12 +52,13 @@ jobs:
       - name: Build APK
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          gradle -p "$PROJECT" :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          mkdir -p out && cp "$PROJECT"/app/build/outputs/apk/release/*.apk out/PrismAI.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: PrismAI-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: out/PrismAI.apk
 
       - name: Show errors
         if: failure()
