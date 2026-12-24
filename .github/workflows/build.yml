@@ -1,71 +1,19 @@
 name: Build APK
-
-on:
-  push:
-  workflow_dispatch:
-
+on: [push, workflow_dispatch]
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # Works with an uploaded ZIP (unpacked here) or with already unpacked files.
-      - name: Find project
+      - name: Unpack the project if only the zip was uploaded
         run: |
-          shopt -s nullglob nocaseglob
-          best=""; best_time=0
-          for z in *.zip; do
-            unzip -Z1 "$z" | grep -E '(^|/)settings\.gradle\.kts$' > /dev/null || continue
-            t=$(git log -1 --format=%ct -- "$z")
-            if [ "$t" -ge "$best_time" ]; then best="$z"; best_time=$t; fi
-          done
-          if [ -n "$best" ]; then
-            echo "Unpacking $best"
-            src="$RUNNER_TEMP/src"; mkdir -p "$src"; unzip -q "$best" -d "$src"
-          else
-            src="$GITHUB_WORKSPACE"
-          fi
-          found=$(find "$src" -name settings.gradle.kts | head -1)
-          if [ -z "$found" ] || [ ! -f "$(dirname "$found")/app/build.gradle.kts" ]; then
-            echo "::error::Project not found. Upload PrismAI-Android.zip to the repository root."
-            ls -R . | head -50
-            exit 1
-          fi
-          echo "PROJECT=$(dirname "$found")" >> "$GITHUB_ENV"
-
+          if [ ! -f settings.gradle ]; then unzip -o PrismAI*.zip -x '.github/*'; fi
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
+        with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.6.0
-
-      - name: Accept SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
-      - name: Build APK
-        run: |
-          set -o pipefail
-          gradle -p "$PROJECT" :app:assembleRelease --stacktrace 2>&1 | tee build.log
-          mkdir -p out && cp "$PROJECT"/app/build/outputs/apk/release/*.apk out/PrismAI.apk
-
+        with: { gradle-version: '8.7' }
+      - name: Get llama.cpp
+        run: git clone --depth 1 --branch b13685 https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
+      - run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
-        with:
-          name: PrismAI-apk
-          path: out/PrismAI.apk
-
-      - name: Show errors
-        if: failure()
-        run: grep -E "^e:|error:|What went wrong" -A3 build.log | head -60 || true
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: build-log
-          path: build.log
+        with: { name: PrismAI-apk, path: app/build/outputs/apk/debug/app-debug.apk, if-no-files-found: error }
