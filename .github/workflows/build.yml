@@ -12,6 +12,11 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
+      - name: Accept Android licenses, install NDK and CMake
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null
+          "$SDK" "ndk;29.0.13113456" "cmake;3.31.6"
       - name: Get llama.cpp
         run: git clone --depth 1 --branch b13685 https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
       - run: gradle assembleDebug --no-daemon
